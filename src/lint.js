@@ -6,7 +6,7 @@ import { bodyHash } from "./hash.js";
 import { isBlockStayMarker } from "./markers.js";
 import { parseDocument } from "./parse.js";
 import { adoptedIds } from "./adoption.js";
-import { bodyScoreNormalized, normalize } from "./quote.js";
+import { bodyScoreNormalized, cpLen, normalize } from "./quote.js";
 
 // SPEC.md §11 (v1.11): a kept id has moved off its block when its current block
 // scores under RELOCATED_BELOW against its old text and exactly one block in the
@@ -271,6 +271,9 @@ function relocationWindow(beforeIdx, beforeBlocks, afterBlocks) {
   const owned = blocks.map((b) =>
     b.markers.some((mk) => mk.id && isBlockStayMarker(mk) && beforeIdx.has(mk.id))
   );
+  // How many free blocks sit directly above each block.
+  const run = blocks.map(() => 0);
+  for (let i = 1; i < blocks.length; i++) run[i] = owned[i - 1] ? 0 : run[i - 1] + 1;
   // How many baseline content blocks have each body hash.
   const beforeHashes = new Map();
   for (const b of beforeBlocks) {
@@ -281,7 +284,7 @@ function relocationWindow(beforeIdx, beforeBlocks, afterBlocks) {
   const hashes = new Map();
   const norms = new Map();
   /**
-   * Normalized bodies of the free blocks directly above `block`, nearest first,
+   * Normalized bodies, as `{ body, len }`, of the free blocks directly above `block`, nearest first,
    * leaving out any block unchanged from a baseline block other than the one
    * `old` names: that block was there before the edit, so the edit did not
    * strand it.
@@ -293,11 +296,64 @@ function relocationWindow(beforeIdx, beforeBlocks, afterBlocks) {
       if (!hashes.has(i)) hashes.set(i, bodyHash(blocks[i].content));
       const h = hashes.get(i);
       if ((beforeHashes.get(h) ?? 0) - (h === own ? 1 : 0) > 0) continue;
-      if (!norms.has(i)) norms.set(i, normalize(blocks[i].content));
+      if (!norms.has(i)) {
+        const body = normalize(blocks[i].content);
+        norms.set(i, { body, len: cpLen(body) });
+      }
       yield norms.get(i);
     }
   }
-  return { candidates };
+  /**
+   * Whether the lengths alone show that no candidate scores RELOCATED_AT against
+   * an old body of `lq` code points. A run of more blocks than the two bodies
+   * have code points is not looked over, so ids piled on one block do not each
+   * walk a long run; false then, as when undecided. Each body is normalized once
+   * for all ids.
+   */
+  function rulesOut(block, old, lq, lc) {
+    if (run[at.get(block)] > lq + lc) return false;
+    for (const f of candidates(block, old)) {
+      if (scoreCeiling(lq, f.len) >= RELOCATED_AT) return false;
+    }
+    return true;
+  }
+  return { candidates, rulesOut };
+}
+
+/**
+ * A lower bound on the body score, in linear time and over code points, as the
+ * ratio is. The matcher takes the longest common run first, and that run is at
+ * least as long as the common prefix or the common suffix, so M in 2*M/T is at
+ * least either one.
+ */
+function scoreFloor(q, c) {
+  if (!q || !c) return 0;
+  const a = Array.from(q);
+  const b = Array.from(c);
+  const n = Math.min(a.length, b.length);
+  let pre = 0;
+  while (pre < n && a[pre] === b[pre]) pre++;
+  let suf = 0;
+  while (suf < n && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+  return (2.0 * Math.max(pre, suf)) / (a.length + b.length);
+}
+
+/**
+ * An upper bound on the body score of two bodies of `lq` and `lc` code points: M
+ * is at most the shorter body, and the containment floor (shorter over longer) is
+ * never above 2 * shorter / (shorter + longer).
+ */
+function scoreCeiling(lq, lc) {
+  return lq && lc ? (2.0 * Math.min(lq, lc)) / (lq + lc) : 0;
+}
+
+/**
+ * Whether the body score is `threshold` or more. The ratio is quadratic in the
+ * body length, so it is computed only when neither bound settles it.
+ */
+function scoreReaches(q, lq, c, lc, threshold) {
+  if (scoreCeiling(lq, lc) < threshold) return false;
+  return scoreFloor(q, c) >= threshold || bodyScoreNormalized(q, c) >= threshold;
 }
 
 /**
@@ -312,16 +368,23 @@ function relocationWindow(beforeIdx, beforeBlocks, afterBlocks) {
  * another block and its trailing marker. Each free block sits in the run above
  * at most one block, so the scan costs at most the free blocks times the most
  * kept ids any one block carries: linear while ids sit one to a block, and
- * quadratic when an edit piles every marker onto one block. `getWindow` builds
- * it on first use.
+ * quadratic when an edit piles every marker onto one block. All three clauses
+ * must hold, so the linear checks run first: an ordinary edit to a long list is
+ * settled without computing the quadratic ratio. `getWindow` builds the window on
+ * first use.
  */
 function movedOff(old, block, getWindow) {
   const q = normalize(old);
   const c = normalize(block.content);
-  if (bodyScoreNormalized(q, c) >= RELOCATED_BELOW || q.includes(c)) return false;
+  if (scoreFloor(q, c) >= RELOCATED_BELOW || q.includes(c)) return false;
+  const lq = cpLen(q);
+  const lc = cpLen(c);
+  const window = getWindow();
+  if (window.rulesOut(block, old, lq, lc)) return false;
+  if (scoreReaches(q, lq, c, lc, RELOCATED_BELOW)) return false;
   let hits = 0;
-  for (const f of getWindow().candidates(block, old)) {
-    if (bodyScoreNormalized(q, f) >= RELOCATED_AT && ++hits > 1) return false;
+  for (const f of window.candidates(block, old)) {
+    if (scoreReaches(q, lq, f.body, f.len, RELOCATED_AT) && ++hits > 1) return false;
   }
   return hits === 1;
 }

@@ -71,3 +71,36 @@ test("the window scan's wall time roughly doubles with N", () => {
   // Linear doubles, quadratic quadruples; 3.0 leaves room for a loaded machine.
   assert.ok(large / small < 3.0, `200: ${small}s, 400: ${large}s`);
 });
+
+// A list is one block, so a one-item edit to a long one is the shape that made
+// the quadratic ratio expensive: minutes for 145,000 characters. One edit off the
+// middle is settled by the shared prefix or suffix; an edit at the middle, or two
+// spread out, by the absence of a candidate above.
+function longListDocs(edited) {
+  let x = 3;
+  const items = [];
+  for (let size = 0; size < 145000; size += items.at(-1).length + 1) {
+    const out = [];
+    for (let k = 0; k < 30; k++) {
+      x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff;
+      out.push(WORDS[(x >>> 16) % WORDS.length]);
+    }
+    items.push(`- [ ] ${out.join(" ")}`);
+  }
+  const after = [...items];
+  for (const f of edited) after[Math.floor(items.length * f)] += " zebra quokka yak";
+  const doc = (lines) =>
+    `Intro.\n<!-- stay:intro001 -->\n\n${lines.join("\n")}\n<!-- stay:list0001 -->\n`;
+  return [doc(items), doc(after)];
+}
+
+for (const edited of [[0.8], [0.5], [0.33, 0.67]]) {
+  test(`a 145,000-character list edited at ${edited} is judged in under 2 s`, () => {
+    const [before, after] = longListDocs(edited);
+    const t = process.cpuUsage();
+    const codes = lintDiff(before, after).map((f) => f.code);
+    const used = process.cpuUsage(t);
+    assert.deepEqual(codes, ["HASH_DRIFT"]);
+    assert.ok((used.user + used.system) / 1e6 < 2.0, `${used.user + used.system} us`);
+  });
+}

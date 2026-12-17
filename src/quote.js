@@ -39,7 +39,7 @@ export function normalize(text) {
 }
 
 /** Code-point length (Python `len` over Unicode scalars). */
-function cpLen(s) {
+export function cpLen(s) {
   let n = 0;
   // eslint-disable-next-line no-unused-vars
   for (const _ of s) n++;
