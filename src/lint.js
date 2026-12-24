@@ -128,6 +128,16 @@ export function stayMarkerIds(blocks) {
   return out;
 }
 
+/** [id, hasSubhash] pairs as id -> list of hasSubhash, in document order. */
+function carriersById(markers) {
+  const out = new Map();
+  for (const [mid, child] of markers) {
+    if (!out.has(mid)) out.set(mid, []);
+    out.get(mid).push(child);
+  }
+  return out;
+}
+
 /**
  * Regeneration diff (SPEC.md §11): what an edit did to the ids. Catches the
  * AI-rewrite failure mode (dropped markers) plus duplication and relocation:
@@ -159,6 +169,10 @@ export function lintDiffBlocks(beforeBlocks, afterBlocks, opts = {}) {
     if (blks.length === 1) before.set(mid, blks[0]);
   }
   const after = idIndex(afterBlocks);
+  // Every marker by id, whatever it sits on: whether it is a child's.
+  const beforeMarkers = stayMarkerIds(beforeBlocks);
+  const carriers = carriersById(beforeMarkers);
+  const still = carriersById(stayMarkerIds(afterBlocks));
   const findings = [];
 
   const gone = [...before.keys()].filter((mid) => !after.has(mid));
@@ -174,10 +188,18 @@ export function lintDiffBlocks(beforeBlocks, afterBlocks, opts = {}) {
             `check it sits on the list item it names`, mid)
       );
     } else {
-      findings.push(
-        finding("error", "DROPPED_ID",
-          `id ${mid} was in the baseline but is gone after the edit (silent loss)`, mid)
-      );
+      // A child or an orphan marker is not a block stay, so the id is dropped
+      // either way, and the message says what still carries it.
+      const on = still.get(mid);
+      let message = `id ${mid} was in the baseline but is gone after the edit (silent loss)`;
+      if (on) {
+        const what =
+          on.length > 1 ? `${on.length} markers carry it, none of them a block stay`
+          : on[0] ? "only a child marker carries it"
+          : "only a marker attached to no block carries it";
+        message = `id ${mid} was a block stay in the baseline, but after the edit ${what}`;
+      }
+      findings.push(finding("error", "DROPPED_ID", message, mid));
     }
   }
 
@@ -193,9 +215,19 @@ export function lintDiffBlocks(beforeBlocks, afterBlocks, opts = {}) {
 
   for (const mid of after.keys()) {
     if (!before.has(mid)) {
-      findings.push(
-        finding("info", "NEW_ID", `id ${mid} is new (not in the baseline)`, mid)
-      );
+      // An id the baseline duplicates is not tested (SPEC.md §11), and one it
+      // carried only on a child or an orphan marker has no baseline block to
+      // test against, so both land here and the message says why.
+      const on = carriers.get(mid);
+      let message = `id ${mid} is new (not in the baseline)`;
+      if (on) {
+        const why =
+          on.length > 1 ? `is duplicated in the baseline (carried ${on.length} times)`
+          : on[0] ? "was on a child marker in the baseline"
+          : "was on a marker attached to no block in the baseline";
+        message = `id ${mid} ${why}, so it is not checked for drift or relocation`;
+      }
+      findings.push(finding("info", "NEW_ID", message, mid));
     }
   }
 
@@ -242,12 +274,8 @@ export function lintDiffBlocks(beforeBlocks, afterBlocks, opts = {}) {
   // reported as its container's stay). Lexical: the id sat on exactly one
   // marker in the baseline, that marker carried `subhash`, and no marker of any
   // kind carries it after the edit.
-  const beforeMarkers = stayMarkerIds(beforeBlocks);
-  const counts = new Map();
-  for (const [mid] of beforeMarkers) counts.set(mid, (counts.get(mid) ?? 0) + 1);
-  const afterIds = new Set(stayMarkerIds(afterBlocks).map(([mid]) => mid));
   for (const [mid, child] of beforeMarkers) {
-    if (child && counts.get(mid) === 1 && !afterIds.has(mid)) {
+    if (child && carriers.get(mid).length === 1 && !still.has(mid)) {
       findings.push(
         finding("error", "DROPPED_CHILD_ID",
           `child id ${mid} was in the baseline but no marker carries it after the edit ` +

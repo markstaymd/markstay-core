@@ -117,6 +117,66 @@ test("diff reports a duplicated id", () => {
   assert.ok(codes(lintDiff(before, after)).includes("DUPLICATED_ID"));
 });
 
+test("diff names the duplication of an id doubled in the baseline", () => {
+  // The corpus compares codes, not messages, so the wording is pinned here.
+  const after = "A.\n<!-- stay:a -->\n";
+  for (const before of [
+    "A.\n<!-- stay:a -->\n<!-- stay:a -->\n",
+    "A.\n<!-- stay:a -->\n\nB.\n<!-- stay:a -->\n",
+  ]) {
+    assert.deepEqual(lintDiff(before, after).map((f) => [f.level, f.code, f.id, f.message]), [
+      ["info", "NEW_ID", "a",
+        "id a is duplicated in the baseline (carried 2 times), " +
+          "so it is not checked for drift or relocation"],
+    ]);
+  }
+  assert.deepEqual(lintDiff("A.\n", after).map((f) => f.message), ["id a is new (not in the baseline)"]);
+});
+
+test("diff says where the baseline carried an id that is new as a block stay", () => {
+  // The corpus compares codes, not messages, so the wording is pinned here.
+  const item = (c) => `- alpha${c}\n- beta\n`;
+  const row = (c) => `| h |\n|---|\n| a${c} |\n`;
+  const child = " <!-- stay:c1 subhash=sha256:1122 -->";
+  const stay = "<!-- stay:c1 -->\n";
+  for (const [before, after, why] of [
+    [item(child), item("") + stay, "was on a child marker in the baseline"],
+    [row(child), row("") + stay, "was on a child marker in the baseline"],
+    [item(child + child), item("") + stay, "is duplicated in the baseline (carried 2 times)"],
+    // Both kinds: every marker counts, not just the block ones.
+    [item(child) + stay + stay, item("") + stay, "is duplicated in the baseline (carried 3 times)"],
+    [stay + "\nA.\n", "A.\n" + stay, "was on a marker attached to no block in the baseline"],
+  ]) {
+    assert.deepEqual(lintDiff(before, after).map((f) => [f.level, f.code, f.id, f.message]), [
+      ["info", "NEW_ID", "c1", `id c1 ${why}, so it is not checked for drift or relocation`],
+    ]);
+  }
+  // One block stay beside a child marker is a baseline block to test against.
+  assert.deepEqual(lintDiff(item(child) + stay, item("") + stay), []);
+});
+
+test("diff says what still carries a dropped block id", () => {
+  // The corpus compares codes, not messages, so the wording is pinned here.
+  const item = (c) => `- alpha${c}\n- beta\n`;
+  const row = (c) => `| h |\n|---|\n| a${c} |\n`;
+  const child = " <!-- stay:c1 subhash=sha256:1122 -->";
+  const stay = "<!-- stay:c1 -->\n";
+  const before = "A.\n" + stay;
+  for (const [after, what] of [
+    [item(child), "only a child marker carries it"],
+    [row(child), "only a child marker carries it"],
+    [stay + "\nA.\n", "only a marker attached to no block carries it"],
+    [stay + "\n" + item(child), "2 markers carry it, none of them a block stay"],
+  ]) {
+    assert.deepEqual(lintDiff(before, after).map((f) => [f.level, f.code, f.id, f.message]), [
+      ["error", "DROPPED_ID", "c1", `id c1 was a block stay in the baseline, but after the edit ${what}`],
+    ]);
+  }
+  assert.deepEqual(lintDiff(before, "A.\n").map((f) => f.message), [
+    "id c1 was in the baseline but is gone after the edit (silent loss)",
+  ]);
+});
+
 test("diff reports a new id as info, not an error", () => {
   const before = "A.\n<!-- stay:a -->\n";
   const after = "A.\n<!-- stay:a -->\n\nBrand new block.\n<!-- stay:c -->\n";

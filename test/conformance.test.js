@@ -245,11 +245,11 @@ const VERIFIERS = {
 //
 // §16 keeps §5.5 and §5.6 child segmentation OPTIONAL, and only the Python
 // reference implements it, so declining `items` and `rows` is conforming.
-// Running 547 of the 580 core vectors would not be, which is why the core count
+// Running 547 of the 591 core vectors would not be, which is why the core count
 // is asserted below rather than left to whatever happens to be on disk.
 const KNOWN_PROFILES = new Set(["rows", "items"]);
 const ADVERTISED_PROFILES = new Set();
-const CORE_VECTORS = 580;
+const CORE_VECTORS = 591;
 
 function corpusFiles() {
   const files = [];

@@ -14,10 +14,7 @@
 // commit hook or an agent's post-edit step. The write verbs print the result to
 // stdout by default; `-w`/`--write` edits files in place.
 //
-// NOTE: the PyPI `markstay` console script is lint-only and takes a bare
-// positional FILE (`markstay FILE`). This JS CLI uses an explicit `lint`
-// subcommand because it also carries the write verbs; the grammars are meant to
-// converge on this subcommand form (see the umbrella adoption plan).
+// The PyPI `markstay` console script takes the same subcommands, plus `resolve`.
 
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";

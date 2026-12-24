@@ -225,13 +225,13 @@ node --test          # or: npm test
 > is treated as a script path, so it errors; use `node --test` or an explicit
 > glob (`node --test test/*.test.js`).
 
-The shared corpus contributes 580 cross-language assertions; CLI and unit tests
+The shared corpus contributes 591 cross-language assertions; CLI and unit tests
 cover the Git adapter, rendering, and write-path invariants around it.
 
 ## The conformance corpus (the actual deliverable)
 
 The corpus lives under [`conformance/`](conformance) and is shared with the Python
-reference. **580 core vectors** across two tiers, plus two optional profiles that this
+reference. **591 core vectors** across two tiers, plus two optional profiles that this
 reference **declines**: `rows` (SPEC.md §5.6 table-row identity and §3.4 carrier
 refusals, 34 vectors) and `items` (SPEC.md §5.5 list-item recovery, §9.2 tier 0, and
 the §5.3 write refusal per item, 9 vectors).
@@ -243,10 +243,10 @@ changes, or if a profile it has never heard of turns up.
 | category | spec | gen | covers |
 |----------|-----:|----:|--------|
 | hash     | 10   | 14  | §8 ASCII normalization + SHA-256 + truncation (incl. NBSP kept) |
-| markers  | 24   | 12  | §3/§4 grammar, malformed, positional-id (no rescue), uppercase-hex, overlapping candidates |
+| markers  | 32   | 12  | §3/§4 grammar, malformed, positional-id (no rescue), uppercase-hex, overlapping candidates, host closes, unclosed and ordinary openers |
 | parse    | 91   | 9   | §5 blank-line segmentation + marker attachment, incl. the leading-frontmatter exclusion, the thematic-break spans it must not eat, §3.3's fenced-code mask and §3.5's inline-code-span mask |
-| lint     | 17   | 8   | §7/§8/§10 findings (ordered) |
-| diff     | 70   | 6   | §11 regeneration diff (ordered), incl. the relocated id |
+| lint     | 19   | 8   | §7/§8/§10 findings (ordered) |
+| diff     | 71   | 6   | §11 regeneration diff (ordered), incl. the relocated id |
 | seqmatch | 9    | 143 | raw Ratcliff/Obershelp ratio + matching blocks |
 | score    | 12   | 19  | §9 wrappers: body score, context bonus, best match, ASCII fold |
 | resolve  | 48   | 9   | §9.1 ladder + margin guard, one block per id |
@@ -255,7 +255,7 @@ changes, or if a profile it has never heard of turns up.
 | stamp    | 24   | 20  | §3/§4/§6/§7/§8 write path: stamp, restamp, repair, incl. §3.3's writer rule, §3.5's quoted examples and §5.3's write refusal |
 | preserve | 7    | 0   | §11 instruction text + the measured prompt composition |
 | check    | 20   | 0   | §11 baseline pairing, findings, moves, tracking departures, deletion notes, scope |
-| **total**| **340** | **240** | |
+| **total**| **351** | **240** | |
 
 The `preserve` row is the odd one and deliberately so: it holds plain prose rather
 than a computation. Each implementation carries its own copy of the §11 instruction

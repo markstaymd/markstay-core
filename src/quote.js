@@ -28,7 +28,7 @@ export function windowSuffix(text) {
  * whitespace runs to a single space, then trim. Capitalization and reflowed line
  * breaks (common after an LLM edit) must not register as differences.
  *
- * Pinned to ASCII (mirrors the Python reference, SPEC.md §9 / SPEC_DECISIONS.md):
+ * Pinned to ASCII (mirrors the Python reference, SPEC.md §9):
  * non-ASCII characters pass through unchanged and identical in both languages,
  * so this avoids the Unicode `casefold` vs `toLowerCase` and Unicode-`\s`
  * divergences. Recovery is evidence, not identity (§2.1), so an ASCII-only fold

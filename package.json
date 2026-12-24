@@ -1,6 +1,6 @@
 {
   "name": "markstay",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "description": "Reference JavaScript implementation of the markstay spec (v1.12, parser-free core) with a stamp/lint CLI",
   "type": "module",
   "license": "MIT",
