@@ -14,7 +14,7 @@ import {
   lintDocument, lintDiff, sortFindings, ratio, matchingBlocks,
   quoteRatio, bodyScore, contextBonus, bestMatch,
   buildAnchors, resolve as resolveAnchors,
-  stamp, restamp, repairDuplicates, mintId,
+  stamp, restamp, repairDuplicates, mintId, fenceState, codeLines, adoptedIds,
   PRESERVE_INSTRUCTION, PRESERVE_RETURN_ONLY, preserveWrap,
   checkEntries,
 } from "../src/index.js";
@@ -245,11 +245,11 @@ const VERIFIERS = {
 //
 // §16 keeps §5.5 and §5.6 child segmentation OPTIONAL, and only the Python
 // reference implements it, so declining `items` and `rows` is conforming.
-// Running 547 of the 591 core vectors would not be, which is why the core count
+// Running 547 of the 614 core vectors would not be, which is why the core count
 // is asserted below rather than left to whatever happens to be on disk.
 const KNOWN_PROFILES = new Set(["rows", "items"]);
 const ADVERTISED_PROFILES = new Set();
-const CORE_VECTORS = 591;
+const CORE_VECTORS = 614;
 
 function corpusFiles() {
   const files = [];
@@ -327,3 +327,83 @@ for (const { tier, data } of files) {
     }
   });
 }
+
+// --- a leading byte-order mark (SPEC.md §5.7, v1.13) ------------------------
+//
+// The rule's own claim, over every document the corpus holds that does not open with
+// U+FEFF: one mark in front changes nothing but the output's first character. It is
+// here rather than in byte-order-mark.test.js because this file knows where the
+// corpus is.
+
+const MARK = "\uFEFF";
+const DOC_FIELDS = ["doc", "text", "input", "before", "after", "document"];
+const documents = new Set();
+for (const { data } of all) {
+  for (const v of data.vectors) {
+    for (const holder of [v, ...(v.entries ?? [])]) {
+      for (const field of DOC_FIELDS) {
+        const doc = holder[field];
+        if (typeof doc === "string" && !doc.startsWith(MARK)) documents.add(doc);
+      }
+    }
+  }
+}
+
+const seq = () => {
+  let n = 0;
+  return () => `new${n++}`;
+};
+const withHashes = (blocks) => blocks.map((b) => ({ ...b, bodyHash: bodyHash(b.content) }));
+
+test("a byte-order mark in front of a corpus document changes no block, line, hash or finding", () => {
+  assert.ok(documents.size > 450, `${documents.size} documents collected`);
+  for (const doc of documents) {
+    const marked = MARK + doc;
+    const plain = lintDocument(doc);
+    const got = lintDocument(marked);
+    assert.deepEqual(withHashes(got.blocks), withHashes(plain.blocks), show(doc));
+    assert.deepEqual(got.findings, plain.findings, show(doc));
+    assert.deepEqual(parseDocument(marked), plain.blocks, show(doc));
+    assert.deepEqual(fenceState(marked), fenceState(doc), show(doc));
+    assert.deepEqual([...codeLines(marked)], [...codeLines(doc)], show(doc));
+    const same = lintDiff(doc, doc);
+    assert.deepEqual(lintDiff(doc, marked), same, show(doc));
+    assert.deepEqual(lintDiff(marked, doc), same, show(doc));
+    const anchors = buildAnchors(doc);
+    assert.deepEqual(buildAnchors(marked), anchors, show(doc));
+    assert.deepEqual(resolveAnchors(anchors, marked), resolveAnchors(anchors, doc), show(doc));
+  }
+});
+
+test("a byte-order mark on either version of a corpus edit changes no diff and no adoption", () => {
+  const edits = files.filter(({ data }) => data.category === "diff").flatMap(({ data }) => data.vectors);
+  const bare = (doc) => (doc.startsWith(MARK) ? doc.slice(1) : doc);
+  let adopted = 0;
+  for (const v of edits) {
+    const [before, after] = [bare(v.before), bare(v.after)];
+    const ids = lintDiff(before, after).filter((f) => f.id).map((f) => f.id);
+    const want = lintDiff(before, after);
+    const kept = adoptedIds(before, after, ids);
+    adopted += kept.size;
+    for (const [b, a] of [[MARK, ""], ["", MARK], [MARK, MARK]]) {
+      assert.deepEqual(lintDiff(b + before, a + after), want, v.name);
+      assert.deepEqual(adoptedIds(b + before, a + after, ids), kept, v.name);
+    }
+  }
+  assert.ok(adopted > 0, "the corpus holds an in-place adoption");
+});
+
+test("a writer keeps a byte-order mark first and adds none, over every corpus document", () => {
+  const writers = [
+    (md) => stamp(md, { newId: seq() }),
+    (md) => restamp(md, { addMissing: true }),
+    (md) => repairDuplicates(md, { newId: seq() }),
+  ];
+  for (const doc of documents) {
+    for (const write of writers) {
+      const plain = write(doc);
+      assert.ok(!plain.text.startsWith(MARK), show(doc));
+      assert.deepEqual(write(MARK + doc), { ...plain, text: MARK + plain.text }, show(doc));
+    }
+  }
+});

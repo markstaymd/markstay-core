@@ -2,9 +2,9 @@
 // Port of `parse_document` (blank-line mode) from linter/markstay_lint.py.
 
 import { markerOutsideCode, scanMarkerRecords } from "./markers.js";
-import { codeLines } from "./code.js";
+import { codeMask } from "./code.js";
 import { blankFrontmatter, segmentBlankLine } from "./segment.js";
-import { asciiTrim } from "./text.js";
+import { asciiTrim, splitByteOrderMark } from "./text.js";
 
 function markerFacts(record) {
   const marker = record.marker;
@@ -19,6 +19,11 @@ function markerFacts(record) {
   ];
 }
 
+/**
+ * A document's marker records over `text`, its LF-normalized (`normalized`) and
+ * frontmatter-blanked form, with each `raw` as `md` spells it. All three are text
+ * after the byte-order mark (SPEC.md §5.7).
+ */
 export function documentMarkerRecords(md, normalized, text) {
   const normalizedLines = normalized.split("\n");
   const blankedLines = text.split("\n");
@@ -83,8 +88,15 @@ export function stripRecordRanges(chunk, records, sourceStart) {
  *
  * `mode` defaults to "blank-line". CommonMark mode (§5.2) is deferred from JS
  * v1; any other mode is rejected, matching the reference's ValueError.
+ *
+ * One leading byte-order mark is not part of the document (§5.7).
  */
 export function parseDocument(md, mode = "blank-line") {
+  return parseText(splitByteOrderMark(md)[1], mode);
+}
+
+/** `parseDocument` for text after the byte-order mark (§5.7): sets none aside. */
+export function parseText(md, mode = "blank-line") {
   if (mode !== "blank-line") {
     throw new Error(
       `unknown parse mode: ${JSON.stringify(mode)} ` +
@@ -98,7 +110,7 @@ export function parseDocument(md, mode = "blank-line") {
   // threaded, on the `blankFrontmatter` precedent, because neither segmenter has
   // a concept of a fence and `findMarkers` is handed chunks. Blanking preserves
   // line numbers and columns, so this mask indexes the caller's text too.
-  const code = codeLines(text);
+  const code = codeMask(text);
   const chunks = segmentBlankLine(text);
   const documentRecords = documentMarkerRecords(md, normalized, text);
   const activeRecords = documentRecords.filter((record) => markerOutsideCode(record, code));

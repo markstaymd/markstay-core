@@ -18,6 +18,19 @@ const ASCII_BLANK_LINE = /^[ \t\f\v]*$/;
 const ASCII_TRIM = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;
 const ASCII_WS_RUN = /[ \t\n\r\f\v]+/g;
 
+const BYTE_ORDER_MARK = "\uFEFF";
+
+/**
+ * `[mark, text]`: one leading U+FEFF, which is not part of the document (SPEC.md
+ * §5.7, v1.13), and the document after it. `mark` is "" when there is none.
+ *
+ * A second U+FEFF is ordinary text, so this must run once on a document and never on
+ * what it returned. Each public function that reads a document therefore either
+ * splits and calls a body that never splits, or passes the document on untouched.
+ */
+export const splitByteOrderMark = (md) =>
+  md.startsWith(BYTE_ORDER_MARK) ? [BYTE_ORDER_MARK, md.slice(1)] : ["", md];
+
 export const isAsciiBlankLine = (ln) => ASCII_BLANK_LINE.test(ln);
 export const asciiTrim = (s) => s.replace(ASCII_TRIM, "");
 export const asciiCollapse = (s) => s.replace(ASCII_WS_RUN, " ");

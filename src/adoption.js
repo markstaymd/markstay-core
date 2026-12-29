@@ -5,11 +5,12 @@
 // caller's segmenter selects: the string core passes nothing and gets
 // blank-line chunks, a tree adapter passes its own blocks as source line spans.
 
-import { codeLines } from "./code.js";
+import { codeMask } from "./code.js";
 import { normalizeBody } from "./hash.js";
 import { markerOutsideCode } from "./markers.js";
 import { documentMarkerRecords, lineStarts, stripRecordRanges } from "./parse.js";
 import { blankFrontmatter, segmentBlankLine } from "./segment.js";
+import { splitByteOrderMark } from "./text.js";
 
 // The line shapes the rule reads, ASCII-pinned so the four implementations
 // agree byte for byte.
@@ -56,18 +57,18 @@ function mergedSpans(records, from, to) {
 }
 
 /**
- * One document's half of the test: how many markers carry each id, the carrier
- * facts for each marker of `ids` inside a content block, and the blocks those
- * carriers sit in, each with whether no other content block shares its body.
- * `segment(text)` returns [startLine, chunkText] spans over the normalized,
- * frontmatter-blanked text. Carriers are built for `ids` alone and share their
- * block's stripped source, so the cost stays linear in the document however
- * many markers it holds or adopts.
+ * One document's half of the test, over `md` after its byte-order mark (§5.7):
+ * how many markers carry each id, the carrier facts for each marker of `ids`
+ * inside a content block, and the blocks those carriers sit in, each with whether
+ * no other content block shares its body. `segment(text)` returns [startLine,
+ * chunkText] spans over the normalized, frontmatter-blanked text. Carriers are
+ * built for `ids` alone and share their block's stripped source, so the cost stays
+ * linear in the document however many markers it holds or adopts.
  */
 function adoptionView(md, segment, ids) {
   const normalized = md.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   const text = blankFrontmatter(normalized);
-  const code = codeLines(text);
+  const code = codeMask(text);
   const records = documentMarkerRecords(md, normalized, text).filter(
     (r) => markerOutsideCode(r, code) && !r.marker.malformed,
   );
@@ -177,12 +178,13 @@ function adoptionView(md, segment, ids) {
  * (SPEC.md §16, v1.10): one plain marker before and one `subhash` marker after,
  * in the same place in an unchanged list block that no other block duplicates.
  * `opts.segmentBefore` / `opts.segmentAfter` override the blank-line segmenter
- * with the caller's own (a tree adapter's blocks).
+ * with the caller's own (a tree adapter's blocks). They are given the text after a
+ * leading byte-order mark, which moves no line number (§5.7).
  */
 export function adoptedIds(beforeMd, afterMd, ids, opts = {}) {
   const wanted = new Set(ids);
-  const b = adoptionView(beforeMd, opts.segmentBefore ?? segmentBlankLine, wanted);
-  const a = adoptionView(afterMd, opts.segmentAfter ?? segmentBlankLine, wanted);
+  const b = adoptionView(splitByteOrderMark(beforeMd)[1], opts.segmentBefore ?? segmentBlankLine, wanted);
+  const a = adoptionView(splitByteOrderMark(afterMd)[1], opts.segmentAfter ?? segmentBlankLine, wanted);
   const same = new Map(); // block pair -> unchanged, compared once each
   const out = new Set();
   for (const mid of wanted) {

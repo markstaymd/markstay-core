@@ -70,7 +70,9 @@ const YAMLISH_LINE = /^[ \t]*(?:-[ \t]+[^\x00-\x20\x7f]|[^\x00-\x20\x7f:#][^:]*:
  * recognition, unchanged.
  *
  * Lines are replaced one-for-one with empty lines, so every line number the caller
- * reports is unchanged. Internal: not part of the package's public API.
+ * reports is unchanged. `text` is what follows a leading byte-order mark (§5.7),
+ * here and in the two functions below: none of them sets one aside. Internal: not
+ * part of the package's public API.
  */
 export function blankFrontmatter(text) {
   const lines = text.split("\n");
@@ -121,7 +123,8 @@ export function frontmatterWriteRefusal(text) {
  * Split `text` into blocks: a block is a maximal run of non-blank lines bounded
  * by blank lines or the document edges. Returns [startLine1Based, chunkText]
  * spans in document order. A blank line is empty or only ASCII whitespace
- * (SPEC.md §5; matches Python `ln.strip(" \t\f\v") == ""`).
+ * (SPEC.md §5; matches Python `ln.strip(" \t\f\v") == ""`). A leading U+FEFF is
+ * text here: a caller holding a document sets its byte-order mark aside first (§5.7).
  */
 export function segmentBlankLine(text) {
   const chunks = [];

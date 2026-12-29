@@ -3,11 +3,11 @@
 [![npm](https://img.shields.io/npm/v/markstay)](https://www.npmjs.com/package/markstay)
 [![bundle size](https://img.shields.io/bundlephobia/minzip/markstay)](https://bundlephobia.com/package/markstay)
 [![tests](https://img.shields.io/github/actions/workflow/status/markstaymd/markstay-core/test.yml?label=tests)](https://github.com/markstaymd/markstay-core/actions/workflows/test.yml)
-[![spec](https://img.shields.io/badge/spec-v1.12-blue)](https://markstay.org)
+[![spec](https://img.shields.io/badge/spec-v1.13-blue)](https://markstay.org)
 ![License](https://img.shields.io/npm/l/markstay)
 
 A second, independent implementation of the [markstay spec](https://markstay.org)
-(v1.12), in zero-dependency JavaScript. Its purpose is to validate that the
+(v1.13), in zero-dependency JavaScript. Its purpose is to validate that the
 standard is unambiguous: where the spec's two central promises (§8 hashing and §9
 recovery) used to be defined *by reference to the Python implementation*, a second
 implementation gated by a shared language-neutral conformance corpus turns "two
@@ -174,6 +174,7 @@ test/
   stamp.test.js         write-path invariants (stamp/restamp/repair, idempotence)
   fenced-code.test.js   §3.3 fenced code is content
   code-spans.test.js    §3.5 closed inline code spans are content, and where the scan stops
+  byte-order-mark.test.js  §5.7 the public code-line and fence functions, and the writers
 ```
 
 ## Public API
@@ -225,13 +226,13 @@ node --test          # or: npm test
 > is treated as a script path, so it errors; use `node --test` or an explicit
 > glob (`node --test test/*.test.js`).
 
-The shared corpus contributes 591 cross-language assertions; CLI and unit tests
+The shared corpus contributes 614 cross-language assertions; CLI and unit tests
 cover the Git adapter, rendering, and write-path invariants around it.
 
 ## The conformance corpus (the actual deliverable)
 
 The corpus lives under [`conformance/`](conformance) and is shared with the Python
-reference. **591 core vectors** across two tiers, plus two optional profiles that this
+reference. **614 core vectors** across two tiers, plus two optional profiles that this
 reference **declines**: `rows` (SPEC.md §5.6 table-row identity and §3.4 carrier
 refusals, 34 vectors) and `items` (SPEC.md §5.5 list-item recovery, §9.2 tier 0, and
 the §5.3 write refusal per item, 9 vectors).
@@ -244,18 +245,18 @@ changes, or if a profile it has never heard of turns up.
 |----------|-----:|----:|--------|
 | hash     | 10   | 14  | §8 ASCII normalization + SHA-256 + truncation (incl. NBSP kept) |
 | markers  | 32   | 12  | §3/§4 grammar, malformed, positional-id (no rescue), uppercase-hex, overlapping candidates, host closes, unclosed and ordinary openers |
-| parse    | 91   | 9   | §5 blank-line segmentation + marker attachment, incl. the leading-frontmatter exclusion, the thematic-break spans it must not eat, §3.3's fenced-code mask and §3.5's inline-code-span mask |
-| lint     | 19   | 8   | §7/§8/§10 findings (ordered) |
-| diff     | 71   | 6   | §11 regeneration diff (ordered), incl. the relocated id |
+| parse    | 100  | 9   | §5 blank-line segmentation + marker attachment, incl. the leading-frontmatter exclusion, the thematic-break spans it must not eat, §3.3's fenced-code mask, §3.5's inline-code-span mask and §5.7's byte-order mark |
+| lint     | 20   | 8   | §7/§8/§10 findings (ordered) |
+| diff     | 74   | 6   | §11 regeneration diff (ordered), incl. the relocated id |
 | seqmatch | 9    | 143 | raw Ratcliff/Obershelp ratio + matching blocks |
 | score    | 12   | 19  | §9 wrappers: body score, context bonus, best match, ASCII fold |
-| resolve  | 48   | 9   | §9.1 ladder + margin guard, one block per id |
+| resolve  | 50   | 9   | §9.1 ladder + margin guard, one block per id |
 | anchors  | 4    | 0   | §9 selector storage, which resolution cannot see |
 | mint     | 4    | 0   | §6 id minting over an injected byte source (incl. rejection) |
-| stamp    | 24   | 20  | §3/§4/§6/§7/§8 write path: stamp, restamp, repair, incl. §3.3's writer rule, §3.5's quoted examples and §5.3's write refusal |
+| stamp    | 32   | 20  | §3/§4/§6/§7/§8 write path: stamp, restamp, repair, incl. §3.3's writer rule, §3.5's quoted examples, §5.3's write refusal and §5.7's byte-order mark |
 | preserve | 7    | 0   | §11 instruction text + the measured prompt composition |
 | check    | 20   | 0   | §11 baseline pairing, findings, moves, tracking departures, deletion notes, scope |
-| **total**| **351** | **240** | |
+| **total**| **374** | **240** | |
 
 The `preserve` row is the odd one and deliberately so: it holds plain prose rather
 than a computation. Each implementation carries its own copy of the §11 instruction
@@ -321,6 +322,21 @@ change to either implementation that breaks agreement fails one of them.
   them. The result's `refusedFrontmatter` is `{ start: 1, end: n }` when the span
   withheld a stay, and `null` otherwise. Recognition does not change, and `restamp`
   still refreshes a marker already inside the span.
+- **A leading byte-order mark is not part of the document (§5.7, v1.13):** one U+FEFF
+  opening the text is set aside before fences, code spans, frontmatter, segmentation
+  and hashing are read, so a document and the same document behind a mark have the same
+  blocks, line numbers, hashes and findings. `stamp`, `restamp` and `repairDuplicates`
+  keep it as the first character of what they return and never add one. Only one is set
+  aside: a second, and a U+FEFF anywhere else, is ordinary text. So pass a document with
+  its mark on, to `codeLines` and `fenceState` as well: on line 1 the spans of
+  `codeLines` count the mark, so they index the text you passed. Given a slice that
+  begins with U+FEFF, those two read it as a document, though inside its document that
+  character was text. `segmentBlankLine`, `findMarkers` and `bodyHash` read the string
+  they are given, a leading U+FEFF included. **Migration:** the hash of a first block
+  that used to hold the mark drifts once, and a `restamp` clears it. Lint first: where
+  the mark was all of that block's text or stood before frontmatter, the block is gone
+  and its stay usually becomes an orphan, and where it hid a fence or an HTML block on
+  line 1, a stay can bind to another block or stop being read. A restamp undoes neither.
 - **Text inside a fenced code block is content, not markup (§3.3):** a
   marker-shaped string there identifies no block, stays in the hashed body, and
   never makes its block stamped; a writer will not put one there either. That is

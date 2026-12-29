@@ -6,9 +6,12 @@
 // Every operation is idempotent in the obvious sense: stamping an already-stamped
 // document is a no-op, restamping an undrifted document is a no-op, and repairing
 // a document with no duplicates is a no-op.
+//
+// Each operation sets one leading byte-order mark aside, works on the text after it,
+// and puts it back as the first character of the result (§5.7). None of them adds one.
 
 import { bodyHash } from "./hash.js";
-import { parseDocument } from "./parse.js";
+import { parseText } from "./parse.js";
 import {
   findMarkers,
   insertMarkerHash,
@@ -19,9 +22,9 @@ import {
   rewriteMarkers,
   scanMarkerRecords,
 } from "./markers.js";
-import { codeLines, codeMask, fenceState, stripMarkersOutsideCode } from "./code.js";
+import { codeMask, scanFences, stripMarkersOutsideCode } from "./code.js";
 import { blankFrontmatter, frontmatterWriteRefusal, segmentBlankLine } from "./segment.js";
-import { asciiTrim } from "./text.js";
+import { asciiTrim, splitByteOrderMark } from "./text.js";
 import { mintId, ID_CHARSET } from "./id.js";
 
 // Default truncation for a freshly written hash (§8 permits any prefix). 12 hex =
@@ -129,6 +132,12 @@ function uniqueMinter(used, newId) {
  * of the document is stamped as usual.
  */
 export function stamp(md, opts = {}) {
+  const [mark, body] = splitByteOrderMark(md);
+  const result = stampText(body, opts);
+  return { ...result, text: mark + result.text };
+}
+
+function stampText(md, opts) {
   const {
     mode = "blank-line",
     syntax = "html",
@@ -141,7 +150,7 @@ export function stamp(md, opts = {}) {
   } = opts;
 
   // Share the parser's rejection without parsing a supported document twice.
-  if (mode !== "blank-line") parseDocument(md, mode);
+  if (mode !== "blank-line") parseText(md, mode);
 
   const norm = md.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   const lines = norm.split("\n");
@@ -156,7 +165,7 @@ export function stamp(md, opts = {}) {
   // marker in the middle of its ABNF. The mask adds §3.5's closed inline code
   // spans to the fence lines, so a quoted example never stamps its block.
   const blanked = blankFrontmatter(norm);
-  const { inside: fenceLines, openAfter: fenceOpenAfter } = fenceState(blanked);
+  const { inside: fenceLines, openAfter: fenceOpenAfter } = scanFences(blanked);
   const code = codeMask(blanked, fenceLines);
 
   // Existing ids across the whole document, so a minted id can't collide. The raw
@@ -253,13 +262,19 @@ export function stamp(md, opts = {}) {
  * Returns { text, refreshed: [id, ...] }. Line endings are normalized to LF.
  */
 export function restamp(md, opts = {}) {
+  const [mark, body] = splitByteOrderMark(md);
+  const result = restampText(body, opts);
+  return { ...result, text: mark + result.text };
+}
+
+function restampText(md, opts) {
   const { hashLength = null, addMissing = false } = opts;
   const norm = md.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 
   // id -> the block body it identifies (first occurrence wins; a duplicate id is
   // a separate lint error and is left for repairDuplicates).
   const contentById = new Map();
-  for (const b of parseDocument(norm)) {
+  for (const b of parseText(norm)) {
     if (b.index < 0) continue;
     for (const mk of b.markers) {
       if (mk.id && isBlockStayMarker(mk) && !contentById.has(mk.id)) {
@@ -288,7 +303,7 @@ export function restamp(md, opts = {}) {
       return insertMarkerHash(mk.raw, now);
     }
     return null;
-  }, codeLines(blankFrontmatter(norm)));
+  }, codeMask(blankFrontmatter(norm)));
   return { text, refreshed };
 }
 
@@ -302,9 +317,15 @@ export function restamp(md, opts = {}) {
  * Returns { text, renamed: [{ from, to }] }. Line endings are normalized to LF.
  */
 export function repairDuplicates(md, opts = {}) {
+  const [mark, body] = splitByteOrderMark(md);
+  const result = repairText(body, opts);
+  return { ...result, text: mark + result.text };
+}
+
+function repairText(md, opts) {
   const { newId, length, alphabet, random } = opts;
   const norm = md.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const blocks = parseDocument(norm);
+  const blocks = parseText(norm);
 
   const used = new Set();
   const count = new Map(); // id -> number of marker occurrences carrying it
@@ -334,6 +355,6 @@ export function repairDuplicates(md, opts = {}) {
     const fresh = nextId();
     renamed.push({ from: mk.id, to: fresh });
     return replaceMarkerId(mk.raw, fresh);
-  }, codeLines(blankFrontmatter(norm)));
+  }, codeMask(blankFrontmatter(norm)));
   return { text, renamed };
 }

@@ -100,7 +100,8 @@ function parseArgs(rest, valueFlags) {
 // Read a document as strict UTF-8 (a path, or fd 0 for stdin). Invalid input is
 // rejected rather than guessed at: Node substitutes U+FFFD and Python
 // surrogate-escapes, so a lenient read is precisely how three implementations
-// stop emitting the same bytes for the same document.
+// stop emitting the same bytes for the same document. A byte-order mark is kept
+// (`ignoreBOM` is the decoder's name for that), as the readFileSync calls below do.
 function readDoc(src) {
   let buf;
   try {
@@ -109,7 +110,7 @@ function readDoc(src) {
     fail(e.message);
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buf);
   } catch {
     fail(`${src === 0 ? "stdin" : src}: not valid UTF-8`);
   }

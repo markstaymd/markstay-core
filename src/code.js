@@ -14,6 +14,7 @@
 // still be hashed (§8).
 
 import { markerOutsideCode, maskIsEmpty, scanMarkerRecords, stripMarkers } from "./markers.js";
+import { splitByteOrderMark } from "./text.js";
 
 // An opening fence may carry an info string; a *closing* fence may not, and a
 // backtick fence's info string may not contain a backtick (CommonMark 4.5).
@@ -54,8 +55,16 @@ const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
  * edge case: a marker-shaped string can sit in an opening fence's info string,
  * where before §3.3 it was read as a marker and bound to whatever block preceded
  * it.
+ *
+ * `text` is a document, so one leading byte-order mark is set aside first (§5.7),
+ * which moves no line number. A slice that begins with U+FEFF is read the same way.
  */
 export function fenceState(text) {
+  return scanFences(splitByteOrderMark(text)[1]);
+}
+
+/** `fenceState` for text after the byte-order mark (§5.7): sets none aside. */
+export function scanFences(text) {
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
   const inside = new Set();
   const openAfter = new Set();
@@ -292,9 +301,7 @@ function inlineCodeSpans(text, fence) {
     const start = offset;
     offset += line.length + 1;
     const blank = isBlankLine(line);
-    // A byte-order mark opening the document is no text to a renderer that
-    // strips it, as pandoc does, so it must not hide an HTML block opener.
-    let content = number === 1 && line.startsWith("\uFEFF") ? line.slice(1) : line;
+    let content = line;
     for (let prefix; (prefix = SPAN_CONTAINER_RE.exec(content)) && prefix[0].length > 0;) {
       content = content.slice(prefix[0].length);
     }
@@ -384,13 +391,25 @@ function inlineCodeSpans(text, fence) {
  * code spans on its `spans`. Text in either is content: a marker-shaped string
  * there identifies no block, is hashed with the body (§8), and does not make its
  * block stamped.
+ *
+ * `text` is a document, so one leading byte-order mark is set aside before either
+ * scan (§5.7). Columns still count from the start of `text`, mark included, so they
+ * match a marker found in the same string. A slice that begins with U+FEFF is read as
+ * a document too.
  */
 export function codeLines(text) {
-  return codeMask(text, fenceState(text).inside);
+  const [mark, body] = splitByteOrderMark(text);
+  const code = codeMask(body);
+  const first = mark && code.spans.get(1);
+  if (first) code.spans.set(1, first.map(([start, end]) => [start + 1, end + 1]));
+  return code;
 }
 
-/** `codeLines` for a caller that already holds the document's fence lines. */
-export function codeMask(text, fence) {
+/**
+ * `codeLines` for text after the byte-order mark (§5.7): sets none aside. `fence` is
+ * for a caller that already holds the fence lines.
+ */
+export function codeMask(text, fence = scanFences(text).inside) {
   return new CodeMask(fence, inlineCodeSpans(text, fence));
 }
 

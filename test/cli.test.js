@@ -160,6 +160,22 @@ test("preserve --wrap composes the measured prompt shape", () => {
   });
 });
 
+test("every verb that prints a document keeps its byte-order mark, and one only", () => {
+  for (const mark of ["", "\uFEFF", "\uFEFF\uFEFF"]) {
+    withTmp([`${mark}One. <!-- stay:a -->\n`], (doc) => {
+      const text = readFileSync(doc, "utf8");
+      const run = (args, input) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", input }).stdout;
+      const wrapped = run(["preserve", "--wrap", doc]);
+      assert.equal(wrapped, preserveWrap(text) + "\n");
+      assert.ok(wrapped.includes(`---\n\n${mark}One.`));
+      assert.equal(run(["preserve", "--wrap", "-"], text), wrapped);
+      for (const verb of ["stamp", "restamp", "repair"]) assert.equal(run([verb, doc]), text, verb);
+      run(["stamp", "-w", doc]);
+      assert.deepEqual(readFileSync(doc), Buffer.from(text));
+    });
+  }
+});
+
 test("preserve rejects a bare FILE and a --task without --wrap", () => {
   // A bare FILE is the plausible mistake (every other verb takes one), so it has
   // to fail loudly rather than silently print the instruction and ignore the doc.

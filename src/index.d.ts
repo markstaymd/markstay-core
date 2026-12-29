@@ -1,4 +1,4 @@
-// Type declarations for the markstay JS reference implementation (SPEC.md v1.12,
+// Type declarations for the markstay JS reference implementation (SPEC.md v1.13,
 // parser-free core). Hand-written to match the runtime shapes the modules in this
 // directory actually produce; keep in sync with index.js on any surface change.
 
@@ -187,6 +187,10 @@ export interface FenceState {
   openAfter: Set<number>;
 }
 
+/**
+ * Fence geometry for a document. One leading byte-order mark is set aside first
+ * (§5.7), and so it is for a slice that happens to begin with U+FEFF.
+ */
 export function fenceState(text: string): FenceState;
 /**
  * A document's code mask. As a set it holds the 1-based line numbers inside a
@@ -199,7 +203,12 @@ export interface CodeMask extends Set<number> {
   spans: Map<number, Array<[number, number]>>;
 }
 
-/** The code mask for a document: fenced lines (§3.3) plus closed inline code spans (§3.5). */
+/**
+ * The code mask for a document: fenced lines (§3.3) plus closed inline code spans
+ * (§3.5). One leading byte-order mark is set aside first (§5.7), and so it is for a
+ * slice that happens to begin with U+FEFF. Columns index `text` as given: on line 1
+ * they count the mark.
+ */
 export function codeLines(text: string): CodeMask;
 /** Strip markers, leaving marker-shaped strings inside code in place (§3.3, §3.5). */
 export function stripMarkersOutsideCode(
@@ -252,7 +261,10 @@ export interface StampOptions extends MintIdOptions {
   newId?: () => string;
 }
 export interface StampResult {
-  /** The stamped document (line endings normalized to LF). */
+  /**
+   * The stamped document (line endings normalized to LF). Here and in the other two
+   * writers it opens with a byte-order mark exactly when the input did (§5.7).
+   */
   text: string;
   /** Ids minted this run, with the 1-based line each marker was inserted after. */
   minted: Array<{ id: string; line: number }>;
@@ -293,10 +305,18 @@ export function repairDuplicates(md: string, opts?: RepairDuplicatesOptions): Re
 
 // --- segmentation (segment.js, SPEC.md §5) ---
 
+/**
+ * Blank-line chunks of `text`, read literally: set a document's leading byte-order
+ * mark aside (§5.7) and blank its frontmatter (§5.3) before calling this.
+ */
 export function segmentBlankLine(text: string): Chunk[];
 
 // --- parsing (parse.js, SPEC.md §5) ---
 
+/**
+ * A document's blocks. Here and in every function below that takes a document, one
+ * leading byte-order mark is not part of it (§5.7): pass the text with the mark on.
+ */
 export function parseDocument(md: string, mode?: ParseMode): Block[];
 
 // --- lint + diff (lint.js, SPEC.md §7 / §8 / §10 / §11) ---
@@ -321,7 +341,10 @@ export function lintDiffBlocks(
   opts?: LintDiffBlocksOptions
 ): Finding[];
 export interface AdoptedIdsOptions {
-  /** The caller's segmenter over the normalized text, in place of blank-line. */
+  /**
+   * The caller's segmenter, in place of blank-line, over the text after a leading
+   * byte-order mark (§5.7), LF-normalized and with frontmatter blanked.
+   */
   segmentBefore?: (text: string) => Chunk[];
   segmentAfter?: (text: string) => Chunk[];
 }
